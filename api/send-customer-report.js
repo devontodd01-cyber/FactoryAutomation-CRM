@@ -264,7 +264,7 @@ function toPoint(r, diagByCC) {
   };
 }
 
-function buildMachineSection(serial, nickname, millRows, diagRows, monthLabel, baselineRow, afterRows = []) {
+function buildMachineSection(serial, nickname, millRows, diagRows, monthLabel, baselineRow, afterRows = [], toolEvents = []) {
   const diagByCC = {};
   for (const d of diagRows) {
     const rm = d.raw_metrics || {};
@@ -306,6 +306,22 @@ function buildMachineSection(serial, nickname, millRows, diagRows, monthLabel, b
       + box(diag.flags.filter(f => f.minor), STATUS_STYLE.minor, 'MINOR — NOT URGENT');
   } else if (diag.status === 'clean') {
     concernsHtml = `<div style="font-family:Arial,sans-serif;font-size:13px;color:#1e8e3e;margin-bottom:14px;">Everything checked out within normal range this month — no action needed.</div>`;
+  }
+
+  // 📏 Tool length checks (2026-11-22, Devon): 101E tool breaks + tools that came
+  // back 1.0 mm+ shorter than picked up, from the VPanel app log. Informational
+  // only -- doesn't change the machine's status colour.
+  let toolHtml = '';
+  if (toolEvents.length) {
+    const by = {};
+    for (const e of toolEvents) {
+      const t = by[e.tool] || (by[e.tool] = { n: 0, worst: 0 });
+      t.n++; if (typeof e.drop_um === 'number' && e.drop_um > t.worst) t.worst = e.drop_um;
+    }
+    const parts = Object.entries(by).sort((a, b) => b[1].n - a[1].n)
+      .map(([tool, t]) => `tool ${tool}: ${t.n}×${t.worst ? ` (up to ${(t.worst / 1000).toFixed(2)} mm)` : ''}`).join(', ');
+    toolHtml = box([{ text: `${toolEvents.length === 1 ? 'Once' : `${toolEvents.length} times`} this month a tool measured shorter after use than before it (${parts}). This usually means the bur is being pushed up into the spindle under heavy load rather than breaking. We'll check the spindle collet and tool grip at your next service.` }],
+      STATUS_STYLE.minor, 'TOOL LENGTH CHECKS');
   }
 
   let charts = '';
@@ -377,6 +393,7 @@ function buildMachineSection(serial, nickname, millRows, diagRows, monthLabel, b
       <h3 style="margin:0 0 4px;font-family:Arial,sans-serif;">${name}</h3>
       <div style="font-family:Arial,sans-serif;font-size:13px;color:${statusColor};font-weight:bold;margin-bottom:10px;">${statusLabel}</div>
       ${concernsHtml}
+      ${toolHtml}
       ${diag.resolved ? `<div style="font-family:Arial,sans-serif;font-size:11.5px;color:#666;margin:-4px 0 12px;">${diag.resolved === 1 ? 'One brief irregularity' : `${diag.resolved} brief irregularities`} this month settled by ${diag.resolved === 1 ? 'itself' : 'themselves'} within a few corrections — no action needed.</div>` : ''}
       ${charts}
       <div style="font-family:Arial,sans-serif;font-size:11px;color:#888;margin-top:10px;">${sorted.length} report${sorted.length === 1 ? '' : 's'} recorded this month${sorted.length === 1 ? ' — charts need at least 2 to draw a trend' : ''}.</div>
@@ -409,7 +426,14 @@ async function buildReport(customerId, monthStr) {
     const diagRows = ccList.length
       ? await sb(`diagnostic_reports?serial=eq.${encodeURIComponent(m.serial)}&correction_count=in.(${ccList.join(',')})&select=correction_count,raw_metrics`)
       : [];
-    sections.push(buildMachineSection(m.serial, m.nickname, millRows, diagRows, label, before[0], after));
+    // App-log tool events in this month (event ts are naive local "YYYY-MM-DD HH:MM:SS").
+    let toolEvents = [];
+    try {
+      const al = await sb(`mill_applogs?serial=eq.${encodeURIComponent(m.serial)}&select=summary`);
+      toolEvents = ((al[0] && al[0].summary && al[0].summary.events) || [])
+        .filter(e => (e.kind === 'tool_break' || e.kind === 'tool_slip') && e.tool != null && String(e.ts).startsWith(monthStr));
+    } catch { /* no app log -- skip */ }
+    sections.push(buildMachineSection(m.serial, m.nickname, millRows, diagRows, label, before[0], after, toolEvents));
   }
 
   const summary = `

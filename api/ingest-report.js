@@ -194,7 +194,65 @@ async function saveApplog(serial, text, anchor, sourcePath) {
     const data = await r.json().catch(() => null);
     throw new Error((data && (data.message || data.hint)) || `mill_applogs upsert failed (${r.status})`);
   }
-  return { events: summary.events.length, calibrations: summary.calibrations.length };
+  let toolGrip = null;
+  try { toolGrip = await toolGripReview(serial, summary); }
+  catch (e) { console.error(`tool grip review failed for ${serial}:`, e.message || e); toolGrip = { error: e.message || String(e) }; }
+  return { events: summary.events.length, calibrations: summary.calibrations.length, toolGrip };
+}
+
+// 📏 Tool grip review (2026-11-22, Devon): note every 101E tool break and every
+// tool that comes back 1.0 mm+ shorter than it was picked up (bur pushed up
+// into the spindle). When one tool does it 3+ times in 14 days, email Devon
+// once (never the customer). Deduped per machine + tool for 14 days via a
+// fleet_alerts row (check_key tool_grip_<n>).
+const GRIP_MIN_EVENTS = 3, GRIP_DAYS = 14;
+async function toolGripReview(serial, summary) {
+  const sinceTs = new Date(Date.now() - GRIP_DAYS * 864e5).toISOString().slice(0, 19).replace("T", " ");
+  const by = {};
+  for (const e of (summary && summary.events) || []) {
+    if ((e.kind !== "tool_break" && e.kind !== "tool_slip") || e.tool == null || e.ts < sinceTs) continue;
+    (by[e.tool] = by[e.tool] || []).push(e);
+  }
+  const hot = Object.entries(by).filter(([, list]) => list.length >= GRIP_MIN_EVENTS).sort((a, b) => b[1].length - a[1].length);
+  if (!hot.length) return null;
+  const out = [];
+  for (const [tool, list] of hot) {
+    const key = `tool_grip_${tool}`;
+    const since = new Date(Date.now() - GRIP_DAYS * 864e5).toISOString();
+    const prev = await fetch(`${SUPABASE_URL}/rest/v1/fleet_alerts?serial=eq.${encodeURIComponent(serial)}&check_key=eq.${key}&created_at=gte.${encodeURIComponent(since)}&select=id`, { headers: HEADERS });
+    const prevRows = prev.ok ? await prev.json().catch(() => []) : [];
+    if (Array.isArray(prevRows) && prevRows.length) { out.push({ tool: +tool, skipped: "already emailed in the last 14 days" }); continue; }
+    if (!process.env.RESEND_API_KEY) { out.push({ tool: +tool, skipped: "no RESEND_API_KEY" }); continue; }
+    const mm = (um) => (typeof um === "number" ? `${um >= 0 ? "-" : "+"}${(Math.abs(um) / 1000).toFixed(2)} mm` : "no length change logged");
+    const breaks = list.filter(e => e.kind === "tool_break").length, slips = list.length - breaks;
+    const worst = Math.max(0, ...list.map(e => (typeof e.drop_um === "number" ? e.drop_um : 0)));
+    const label = `Tool ${tool}: ${list.length} tool-length drops in ${GRIP_DAYS} days`;
+    const lines = list.slice(-12).map(e => `  ${e.ts}  ${e.kind === "tool_break" ? "101E tool break" : "pushed up (no error)"}  ${mm(e.drop_um)}${e.took != null ? `  (${e.took} -> ${e.ret})` : ""}`).join("\n");
+    const nameRes = await fetch(`${SUPABASE_URL}/rest/v1/mill_reports?serial=eq.${encodeURIComponent(serial)}&select=model,lab_name,correction_count&order=correction_count.desc&limit=1`, { headers: HEADERS });
+    const latest = (nameRes.ok ? (await nameRes.json().catch(() => []))[0] : null) || {};
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: process.env.FROM_EMAIL || "AXISCRM Reports <onboarding@resend.dev>",
+        to: "factoryautomation@outlook.com",
+        subject: `📏 Tool grip: ${latest.lab_name || serial} — tool ${tool} — ${latest.model || ""} SN ${serial}`.replace(/\s+/g, " "),
+        text: `${label} (${breaks} with a 101E error, ${slips} without). Worst: ${mm(worst)}.\n`
+          + `The machine measures each tool when it picks it up and again when it puts it back. `
+          + `Coming back 1 mm+ shorter, then full length at the next pickup, usually means the bur is being pushed up into the spindle under load (collet / grip), not breaking.\n\n`
+          + `${lines}\n\nNothing was sent to the customer.\nFleet: https://axiscrm.vercel.app/?fleet=${encodeURIComponent(serial)}`,
+      }),
+    });
+    if (!r.ok) throw new Error(`tool grip email failed (${r.status})`);
+    await fetch(`${SUPABASE_URL}/rest/v1/fleet_alerts`, {
+      method: "POST", headers: { ...HEADERS, Prefer: "return=minimal" },
+      body: JSON.stringify({ serial, check_key: key, label, cause: `${breaks} tool breaks (101E) + ${slips} drops of 1.0 mm or more, worst ${mm(worst)}`,
+        action: "Check collet / spindle grip and tool " + tool + " shank", correction_count: latest.correction_count ?? null, status: "review",
+        sent_to: null, triggered_by: "auto", confirm_token: require("crypto").randomBytes(24).toString("hex") }),
+    });
+    out.push({ tool: +tool, emailed: true, events: list.length });
+  }
+  return out;
 }
 
 // ── Parser, ported 1:1 from App.js (extractSystemReportBlock through xGap) ──

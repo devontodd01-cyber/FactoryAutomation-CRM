@@ -30,7 +30,8 @@ const KIND_INFO = {
   collision:           { icon: '💥', label: 'Crash (mechanical collision)', alert: true },
   spindle_overcurrent: { icon: '⚡', label: 'Spindle overcurrent',          alert: true },
   axis_error:          { icon: '⚠',  label: 'Axis error',                   alert: true },
-  tool_break:          { icon: '🔨', label: 'Tool break',                   alert: true },
+  tool_break:          { icon: '🔨', label: 'Tool break (length check)',    alert: true },
+  tool_slip:           { icon: '📏', label: 'Tool pushed up (length dropped)', alert: true },
   tool_not_detected:   { icon: '❔', label: 'Tool not detected',            alert: false },
   correction_failed:   { icon: '✖',  label: 'Calibration failed',           alert: false },
   spindle_replacement: { icon: '🔧', label: 'Spindle replacement',          alert: false },
@@ -38,6 +39,13 @@ const KIND_INFO = {
 };
 
 const MAX_EVENTS = 500;
+// Tool length check (2026-11-22): the machine measures a tool when it takes
+// it (TAKE TOOL n <len>) and again when it puts it back (RETURN TOOL n <len>),
+// in microns. A drop of 1.0 mm or more on the same tool = the bur was pushed up
+// into the spindle (or really broke). Devon's rule: note every 101E and every
+// drop >= 1.0 mm. Returns under 3 mm are "no tool / not measured", skipped.
+const SLIP_UM = 1000;
+const SLIP_ERR_WINDOW_S = 90; // a 101E this soon after the return = same incident
 const MAX_CALIBRATIONS = 300;
 const COLLAPSE_SECONDS = 10; // same kind within 10s = one event (EVENTLOG + ERROR echo)
 
@@ -49,6 +57,8 @@ function parseApplog(text) {
   const raw = [];
   let tabCount = 0, lineCount = 0;
   let toolInSpindle = null;
+  const lastTake = {};       // tool -> length at pickup
+  const lastReturn = {};     // tool -> { ts, took, ret, drop_um, slipEv }
 
   for (const line of lines) {
     const m = line.match(TS_RE);
@@ -66,8 +76,19 @@ function parseApplog(text) {
 
     const take = body.match(/^(TAKE|RETURN) ?TOOL[ \t]+(\d+)[ \t]+(-?\d+)/);
     if (take) {
-      if (take[1] === 'TAKE') toolInSpindle = parseInt(take[2], 10);
-      else if (toolInSpindle === parseInt(take[2], 10)) toolInSpindle = null;
+      const tool = parseInt(take[2], 10), len = parseInt(take[3], 10);
+      if (take[1] === 'TAKE') { toolInSpindle = tool; if (tool > 0) lastTake[tool] = len; }
+      else {
+        if (toolInSpindle === tool) toolInSpindle = null;
+        const took = lastTake[tool];
+        if (tool > 0 && took != null && len >= 3000) {
+          const drop = took - len;
+          const rec = { ts, took, ret: len, drop_um: drop, slipEv: null };
+          if (drop >= SLIP_UM) { rec.slipEv = { ts, kind: 'tool_slip', tool, took, ret: len, drop_um: drop }; raw.push(rec.slipEv); }
+          lastReturn[tool] = rec;
+        }
+        delete lastTake[tool];
+      }
       continue;
     }
 
@@ -82,6 +103,15 @@ function parseApplog(text) {
       const ev = { ts, kind, code };
       if (SLOT_ERRORS.has(grp) && sub) ev.tool = parseInt(sub, 16);
       else if (toolInSpindle != null) ev.tool = toolInSpindle;
+      // 101E: attach the measured length change from that tool's return, and
+      // fold a matching tool_slip into this event (one incident, not two).
+      if (kind === 'tool_break' && ev.tool != null) {
+        const r = lastReturn[ev.tool];
+        if (r && toSecs(ts) - toSecs(r.ts) >= 0 && toSecs(ts) - toSecs(r.ts) <= SLIP_ERR_WINDOW_S) {
+          Object.assign(ev, { took: r.took, ret: r.ret, drop_um: r.drop_um });
+          if (r.slipEv) r.slipEv.skip = true;
+        }
+      }
       raw.push(ev);
     } else if (head === 'BEGIN' && toks[1] === 'MoveToSpindleReplacementPosition') {
       raw.push({ ts, kind: 'spindle_replacement' });
@@ -101,6 +131,7 @@ function parseApplog(text) {
   const events = [], calibrations = [];
   const lastByKind = {};
   for (const e of raw) {
+    if (e.skip) continue;
     if (e.kind === 'calibration') { calibrations.push({ ts: e.ts }); continue; }
     const t = toSecs(e.ts), prev = lastByKind[e.kind];
     lastByKind[e.kind] = t;
@@ -152,7 +183,7 @@ function buildSummary(text, previous, anchor) {
   const useAnchor = anchor && anchor.cc != null ? anchor : (previous && previous.anchor) || null;
   calibrations = numberCalibrations(calibrations, useAnchor);
   const events = tagWindows(
-    mergeByKey(prevEvents.map(({ ts, kind, code, tool }) => ({ ts, kind, code, tool })), parsed.events, evKey, MAX_EVENTS),
+    mergeByKey(prevEvents.map(({ ts, kind, code, tool, took, ret, drop_um }) => ({ ts, kind, code, tool, took, ret, drop_um })), parsed.events, evKey, MAX_EVENTS),
     calibrations
   );
   return {
