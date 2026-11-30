@@ -31,7 +31,7 @@ const KIND_INFO = {
   spindle_overcurrent: { icon: '⚡', label: 'Spindle overcurrent',          alert: true },
   axis_error:          { icon: '⚠',  label: 'Axis error',                   alert: true },
   tool_break:          { icon: '🔨', label: 'Tool break (length check)',    alert: true },
-  tool_slip:           { icon: '📏', label: 'Tool pushed up (length dropped)', alert: true },
+  tool_slip:           { icon: '📏', label: 'Tool pushed up (length dropped, early warning)', alert: true },
   tool_not_detected:   { icon: '❔', label: 'Tool not detected',            alert: false },
   correction_failed:   { icon: '✖',  label: 'Calibration failed',           alert: false },
   spindle_replacement: { icon: '🔧', label: 'Spindle replacement',          alert: false },
@@ -41,10 +41,13 @@ const KIND_INFO = {
 const MAX_EVENTS = 500;
 // Tool length check (2026-11-22): the machine measures a tool when it takes
 // it (TAKE TOOL n <len>) and again when it puts it back (RETURN TOOL n <len>),
-// in microns. A drop of 1.0 mm or more on the same tool = the bur was pushed up
-// into the spindle (or really broke). Devon's rule: note every 101E and every
-// drop >= 1.0 mm. Returns under 3 mm are "no tool / not measured", skipped.
-const SLIP_UM = 1000;
+// in microns. A drop on the same tool = the bur was pushed up into the spindle
+// (or really broke). Devon's rule: note every 101E and every drop >= 0.3 mm.
+// 2026-11-29 fleet scan (14 DWX-53DC applogs, ~22k returns): 101E trips at
+// about 0.5 mm short (largest drop with no error -464 um, smallest with 101E
+// -540 um), so 0.3 mm is an early warning before the machine errors.
+// Returns under 3 mm are "no tool / not measured", skipped.
+const SLIP_UM = 300;
 const SLIP_ERR_WINDOW_S = 90; // a 101E this soon after the return = same incident
 const MAX_CALIBRATIONS = 300;
 const COLLAPSE_SECONDS = 10; // same kind within 10s = one event (EVENTLOG + ERROR echo)

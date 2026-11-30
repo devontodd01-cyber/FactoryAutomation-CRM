@@ -201,7 +201,7 @@ async function saveApplog(serial, text, anchor, sourcePath) {
 }
 
 // 📏 Tool grip review (2026-11-22, Devon): note every 101E tool break and every
-// tool that comes back 1.0 mm+ shorter than it was picked up (bur pushed up
+// tool that comes back 0.3 mm+ shorter than it was picked up (101E trips ~0.5 mm) (bur pushed up
 // into the spindle). When one tool does it 3+ times in 14 days, email Devon
 // once (never the customer). Deduped per machine + tool for 14 days via a
 // fleet_alerts row (check_key tool_grip_<n>).
@@ -239,14 +239,14 @@ async function toolGripReview(serial, summary) {
         subject: `📏 Tool grip: ${latest.lab_name || serial} — tool ${tool} — ${latest.model || ""} SN ${serial}`.replace(/\s+/g, " "),
         text: `${label} (${breaks} with a 101E error, ${slips} without). Worst: ${mm(worst)}.\n`
           + `The machine measures each tool when it picks it up and again when it puts it back. `
-          + `Coming back 1 mm+ shorter, then full length at the next pickup, usually means the bur is being pushed up into the spindle under load (collet / grip), not breaking.\n\n`
+          + `Coming back 0.3 mm+ shorter (the machine raises 101E at about 0.5 mm), then full length at the next pickup, usually means the bur is being pushed up into the spindle under load (collet / grip), not breaking.\n\n`
           + `${lines}\n\nNothing was sent to the customer.\nFleet: https://axiscrm.vercel.app/?fleet=${encodeURIComponent(serial)}`,
       }),
     });
     if (!r.ok) throw new Error(`tool grip email failed (${r.status})`);
     await fetch(`${SUPABASE_URL}/rest/v1/fleet_alerts`, {
       method: "POST", headers: { ...HEADERS, Prefer: "return=minimal" },
-      body: JSON.stringify({ serial, check_key: key, label, cause: `${breaks} tool breaks (101E) + ${slips} drops of 1.0 mm or more, worst ${mm(worst)}`,
+      body: JSON.stringify({ serial, check_key: key, label, cause: `${breaks} tool breaks (101E) + ${slips} drops of 0.3 mm or more, worst ${mm(worst)}`,
         action: "Check collet / spindle grip and tool " + tool + " shank", correction_count: latest.correction_count ?? null, status: "review",
         sent_to: null, triggered_by: "auto", confirm_token: require("crypto").randomBytes(24).toString("hex") }),
     });

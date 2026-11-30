@@ -309,7 +309,7 @@ function buildMachineSection(serial, nickname, millRows, diagRows, monthLabel, b
   }
 
   // 📏 Tool length checks (2026-11-22, Devon): 101E tool breaks + tools that came
-  // back 1.0 mm+ shorter than picked up, from the VPanel app log. Informational
+  // back 0.3 mm+ shorter than picked up, from the VPanel app log. Informational
   // only -- doesn't change the machine's status colour.
   let toolHtml = '';
   if (toolEvents.length) {
