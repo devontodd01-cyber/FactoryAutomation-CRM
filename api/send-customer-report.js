@@ -308,11 +308,11 @@ function buildMachineSection(serial, nickname, millRows, diagRows, monthLabel, b
     concernsHtml = `<div style="font-family:Arial,sans-serif;font-size:13px;color:#1e8e3e;margin-bottom:14px;">Everything checked out within normal range this month — no action needed.</div>`;
   }
 
-  // 📏 Tool length checks (2026-11-22, Devon): 101E tool breaks + tools that came
-  // back 0.3 mm+ shorter than picked up, from the VPanel app log. Informational
-  // only -- doesn't change the machine's status colour.
+  // 📏 Tool length checks (2026-11-29, Devon): only 101E errors count, and only
+  // 3+ in the month get a line (pointing to collet / spindle clamping).
+  // Informational only -- doesn't change the machine's status colour.
   let toolHtml = '';
-  if (toolEvents.length) {
+  if (toolEvents.length >= 3) {
     const by = {};
     for (const e of toolEvents) {
       const t = by[e.tool] || (by[e.tool] = { n: 0, worst: 0 });
@@ -320,7 +320,7 @@ function buildMachineSection(serial, nickname, millRows, diagRows, monthLabel, b
     }
     const parts = Object.entries(by).sort((a, b) => b[1].n - a[1].n)
       .map(([tool, t]) => `tool ${tool}: ${t.n}×${t.worst ? ` (up to ${(t.worst / 1000).toFixed(2)} mm)` : ''}`).join(', ');
-    toolHtml = box([{ text: `${toolEvents.length === 1 ? 'Once' : `${toolEvents.length} times`} this month a tool measured shorter after use than before it (${parts}). This usually means the bur is being pushed up into the spindle under heavy load rather than breaking. We'll check the spindle collet and tool grip at your next service.` }],
+    toolHtml = box([{ text: `The machine stopped with a tool-length error ${toolEvents.length} times this month (${parts}). This usually means the bur is being pushed up into the spindle under load rather than breaking. We'll check the collet and spindle clamping at your next service.` }],
       STATUS_STYLE.minor, 'TOOL LENGTH CHECKS');
   }
 
@@ -431,7 +431,7 @@ async function buildReport(customerId, monthStr) {
     try {
       const al = await sb(`mill_applogs?serial=eq.${encodeURIComponent(m.serial)}&select=summary`);
       toolEvents = ((al[0] && al[0].summary && al[0].summary.events) || [])
-        .filter(e => (e.kind === 'tool_break' || e.kind === 'tool_slip') && e.tool != null && String(e.ts).startsWith(monthStr));
+        .filter(e => e.kind === 'tool_break' && String(e.ts).startsWith(monthStr));
     } catch { /* no app log -- skip */ }
     sections.push(buildMachineSection(m.serial, m.nickname, millRows, diagRows, label, before[0], after, toolEvents));
   }

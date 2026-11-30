@@ -31,7 +31,6 @@ const KIND_INFO = {
   spindle_overcurrent: { icon: '⚡', label: 'Spindle overcurrent',          alert: true },
   axis_error:          { icon: '⚠',  label: 'Axis error',                   alert: true },
   tool_break:          { icon: '🔨', label: 'Tool break (length check)',    alert: true },
-  tool_slip:           { icon: '📏', label: 'Tool pushed up (length dropped, early warning)', alert: true },
   tool_not_detected:   { icon: '❔', label: 'Tool not detected',            alert: false },
   correction_failed:   { icon: '✖',  label: 'Calibration failed',           alert: false },
   spindle_replacement: { icon: '🔧', label: 'Spindle replacement',          alert: false },
@@ -41,13 +40,12 @@ const KIND_INFO = {
 const MAX_EVENTS = 500;
 // Tool length check (2026-11-22): the machine measures a tool when it takes
 // it (TAKE TOOL n <len>) and again when it puts it back (RETURN TOOL n <len>),
-// in microns. A drop on the same tool = the bur was pushed up into the spindle
-// (or really broke). Devon's rule: note every 101E and every drop >= 0.3 mm.
-// 2026-11-29 fleet scan (14 DWX-53DC applogs, ~22k returns): 101E trips at
-// about 0.5 mm short (largest drop with no error -464 um, smallest with 101E
-// -540 um), so 0.3 mm is an early warning before the machine errors.
-// Returns under 3 mm are "no tool / not measured", skipped.
-const SLIP_UM = 300;
+// in microns. The 101E check trips at about 0.5 mm short (2026-11-29 fleet
+// scan of 14 DWX-53DC applogs: largest drop with no error -464 um, smallest
+// with 101E -540 um). Devon's rule (2026-11-29): only the 101E errors count --
+// length drops without an error are not noted, since Rolands always show some.
+// The measured drop is attached to each 101E. Returns under 3 mm are
+// "no tool / not measured", skipped.
 const SLIP_ERR_WINDOW_S = 90; // a 101E this soon after the return = same incident
 const MAX_CALIBRATIONS = 300;
 const COLLAPSE_SECONDS = 10; // same kind within 10s = one event (EVENTLOG + ERROR echo)
@@ -61,7 +59,7 @@ function parseApplog(text) {
   let tabCount = 0, lineCount = 0;
   let toolInSpindle = null;
   const lastTake = {};       // tool -> length at pickup
-  const lastReturn = {};     // tool -> { ts, took, ret, drop_um, slipEv }
+  const lastReturn = {};     // tool -> { ts, took, ret, drop_um }
 
   for (const line of lines) {
     const m = line.match(TS_RE);
@@ -86,9 +84,7 @@ function parseApplog(text) {
         const took = lastTake[tool];
         if (tool > 0 && took != null && len >= 3000) {
           const drop = took - len;
-          const rec = { ts, took, ret: len, drop_um: drop, slipEv: null };
-          if (drop >= SLIP_UM) { rec.slipEv = { ts, kind: 'tool_slip', tool, took, ret: len, drop_um: drop }; raw.push(rec.slipEv); }
-          lastReturn[tool] = rec;
+          lastReturn[tool] = { ts, took, ret: len, drop_um: drop };
         }
         delete lastTake[tool];
       }
@@ -106,13 +102,11 @@ function parseApplog(text) {
       const ev = { ts, kind, code };
       if (SLOT_ERRORS.has(grp) && sub) ev.tool = parseInt(sub, 16);
       else if (toolInSpindle != null) ev.tool = toolInSpindle;
-      // 101E: attach the measured length change from that tool's return, and
-      // fold a matching tool_slip into this event (one incident, not two).
+      // 101E: attach the measured length change from that tool's return.
       if (kind === 'tool_break' && ev.tool != null) {
         const r = lastReturn[ev.tool];
         if (r && toSecs(ts) - toSecs(r.ts) >= 0 && toSecs(ts) - toSecs(r.ts) <= SLIP_ERR_WINDOW_S) {
           Object.assign(ev, { took: r.took, ret: r.ret, drop_um: r.drop_um });
-          if (r.slipEv) r.slipEv.skip = true;
         }
       }
       raw.push(ev);
@@ -186,7 +180,7 @@ function buildSummary(text, previous, anchor) {
   const useAnchor = anchor && anchor.cc != null ? anchor : (previous && previous.anchor) || null;
   calibrations = numberCalibrations(calibrations, useAnchor);
   const events = tagWindows(
-    mergeByKey(prevEvents.map(({ ts, kind, code, tool, took, ret, drop_um }) => ({ ts, kind, code, tool, took, ret, drop_um })), parsed.events, evKey, MAX_EVENTS),
+    mergeByKey(prevEvents.filter(e => e.kind !== 'tool_slip').map(({ ts, kind, code, tool, took, ret, drop_um }) => ({ ts, kind, code, tool, took, ret, drop_um })), parsed.events, evKey, MAX_EVENTS),
     calibrations
   );
   return {

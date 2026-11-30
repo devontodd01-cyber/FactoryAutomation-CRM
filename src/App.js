@@ -3684,7 +3684,6 @@ const APPLOG_KIND_INFO = {
   spindle_overcurrent: { icon: '⚡', label: 'Spindle overcurrent',          alert: true },
   axis_error:          { icon: '⚠',  label: 'Axis error',                   alert: true },
   tool_break:          { icon: '🔨', label: 'Tool break (length check)',    alert: true },
-  tool_slip:           { icon: '📏', label: 'Tool pushed up (length dropped, early warning)', alert: true },
   tool_not_detected:   { icon: '❔', label: 'Tool not detected',            alert: false },
   correction_failed:   { icon: '✖',  label: 'Calibration failed',           alert: false },
   spindle_replacement: { icon: '🔧', label: 'Spindle replacement',          alert: false },
@@ -3692,21 +3691,28 @@ const APPLOG_KIND_INFO = {
 };
 // Tool length change measured pickup -> put-back (2026-11-22), e.g. " · −2.19 mm".
 const dropTxt = (e) => (e && typeof e.drop_um === 'number' ? ` · ${e.drop_um >= 0 ? '−' : '+'}${(Math.abs(e.drop_um) / 1000).toFixed(2)} mm` : '');
-// Tool breaks + drops >= 0.3 mm in the last N days, per tool (Fleet "Tool grip" line).
-function toolGripSummary(summary, days = 30) {
-  if (!summary || !Array.isArray(summary.events)) return [];
+// 📏 Tool grip (2026-11-29, Devon): only 101E errors count. 3+ in the last N
+// days on one machine -> point to collet / spindle clamping. Returns
+// { total, tools: [{ tool, n, worst, last }] } or null below the limit.
+const GRIP_MIN_101E = 3;
+function toolGripSummary(summary, days = 14) {
+  if (!summary || !Array.isArray(summary.events)) return null;
   const since = new Date(Date.now() - days * 864e5);
   const pad = (n) => String(n).padStart(2, '0');
   const sinceTs = `${since.getFullYear()}-${pad(since.getMonth() + 1)}-${pad(since.getDate())} 00:00:00`;
   const by = {};
+  let total = 0;
   for (const e of summary.events) {
-    if ((e.kind !== 'tool_break' && e.kind !== 'tool_slip') || e.tool == null || e.ts < sinceTs) continue;
-    const t = by[e.tool] || (by[e.tool] = { tool: e.tool, breaks: 0, slips: 0, worst: 0, last: '' });
-    if (e.kind === 'tool_break') t.breaks++; else t.slips++;
+    if (e.kind !== 'tool_break' || e.ts < sinceTs) continue;
+    total++;
+    const k = e.tool ?? '?';
+    const t = by[k] || (by[k] = { tool: k, n: 0, worst: 0, last: '' });
+    t.n++;
     if (typeof e.drop_um === 'number' && e.drop_um > t.worst) t.worst = e.drop_um;
     if (e.ts > t.last) t.last = e.ts;
   }
-  return Object.values(by).sort((a, b) => (b.breaks + b.slips) - (a.breaks + a.slips));
+  if (total < GRIP_MIN_101E) return null;
+  return { total, tools: Object.values(by).sort((a, b) => b.n - a.n) };
 }
 // A machine counts as 🆕 for this many days after its first sync (or until
 // it's assigned an owner, whichever is later). ⏸ = the sync agent hasn't
@@ -4658,17 +4664,17 @@ function Fleet({ msg }) {
                     </span>
                   );
                 })()}
-                {/* 📏 Tool grip (2026-11-22): 101E tool breaks + length drops >= 0.3 mm (101E trips ~0.5 mm),
-                    last 30 days, per tool. Fleet-only. */}
+                {/* 📏 Tool grip (2026-11-29): 3+ 101E errors in 14 days -> collet /
+                    spindle clamping. Fleet-only. */}
                 {(() => {
                   const grip = toolGripSummary(applogBySerial[serial]?.summary);
-                  if (!grip.length) return null;
+                  if (!grip) return null;
                   return (
                     <span
-                      title="Tool measured shorter when put back than when picked up (0.3 mm or more; the machine raises 101E at about 0.5 mm), or a 101E tool break, in the last 30 days. Usually the bur pushing up into the spindle under load: check collet / grip."
+                      title="3 or more 101E tool-length errors in the last 14 days (the machine trips at about 0.5 mm short). Points to the bur pushing up in the spindle: check collet / spindle clamping."
                       style={{ fontSize: 9, fontFamily: "'IBM Plex Mono',monospace", border: '1px solid var(--am, #d97706)', borderRadius: 4, padding: '1px 6px', color: 'var(--am, #d97706)' }}
                     >
-                      📏 {grip.slice(0, 3).map(g => `tool ${g.tool}: ${g.breaks + g.slips}× in 30d${g.worst ? `, worst −${(g.worst / 1000).toFixed(2)} mm` : ''}`).join(' · ')}
+                      📏 {grip.total}× 101E in 14d — check collet / clamping ({grip.tools.slice(0, 3).map(g => `tool ${g.tool}: ${g.n}×${g.worst ? `, worst −${(g.worst / 1000).toFixed(2)} mm` : ''}`).join(' · ')})
                     </span>
                   );
                 })()}
