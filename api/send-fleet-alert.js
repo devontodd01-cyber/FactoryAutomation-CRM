@@ -1,3 +1,4 @@
+const { requireTeamUser } = require('./_auth');
 // Vercel Serverless Function (Node runtime) — lives at /api/send-fleet-alert
 // on the deployed app.
 //
@@ -197,6 +198,7 @@ async function sendFleetAlert({ serial, model, toEmail, toName, customerId, corr
 }
 
 module.exports = async (req, res) => {
+  if (!(await requireTeamUser(req, res))) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   try {
     const { serial, model, toEmail, toName, customerId, correctionCount, checkKey, label, cause, action } = req.body || {};

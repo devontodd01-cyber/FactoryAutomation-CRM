@@ -1,3 +1,4 @@
+const { requireTeamUser } = require('./_auth');
 // Vercel Serverless Function (Node runtime) — lives at /api/check-and-notify
 //
 // The "automatic notification" engine. Two doors into the same core logic:
@@ -296,6 +297,7 @@ async function checkAndNotifySerial(serial, opts = {}) {
 }
 
 module.exports = async (req, res) => {
+  if (!(await requireTeamUser(req, res))) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   try {
     if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) throw new Error('SUPABASE_URL / SUPABASE_SERVICE_KEY are not configured on the server.');

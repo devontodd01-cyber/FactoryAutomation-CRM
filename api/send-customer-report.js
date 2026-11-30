@@ -1,3 +1,4 @@
+const { requireTeamUser } = require('./_auth');
 // Vercel Serverless Function (Node runtime) — lives at /api/send-customer-report
 // on the deployed app. Builds a customer-friendly monthly status report for
 // one customer's machine(s) and either returns a preview (mode: 'preview')
@@ -458,6 +459,7 @@ async function buildReport(customerId, monthStr) {
 }
 
 module.exports = async (req, res) => {
+  if (!(await requireTeamUser(req, res))) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   try {
     if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {

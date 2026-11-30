@@ -2,20 +2,21 @@ import { useState, useEffect, useCallback, useRef, createContext, useContext } f
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine, ReferenceArea, ComposedChart, Scatter, Customized } from "recharts";
 import { unzipSync, strFromU8 } from "fflate";
 
+import { authToken } from "./auth";
 const SUPABASE_URL = "https://untsjmmqtfasejkwjnlf.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVudHNqbW1xdGZhc2Vqa3dqbmxmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM3OTc3NDksImV4cCI6MjA4OTM3Mzc0OX0.dqBbwFHC1tsPEtl9KD_qNUvhGW0H33NFj19h6MFeqAo";
 
 const db = {
   async get(table) {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?order=created_at.asc`, {
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` }
     });
     return r.json();
   },
   async insert(table, data) {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, {
       method: "POST",
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", Prefer: "return=representation" },
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, "Content-Type": "application/json", Prefer: "return=representation" },
       body: JSON.stringify(data)
     });
     return r.json();
@@ -23,7 +24,7 @@ const db = {
   async update(table, id, data) {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?id=eq.${id}`, {
       method: "PATCH",
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", Prefer: "return=representation" },
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, "Content-Type": "application/json", Prefer: "return=representation" },
       body: JSON.stringify(data)
     });
     return r.json();
@@ -31,19 +32,19 @@ const db = {
   async delete(table, id) {
     await fetch(`${SUPABASE_URL}/rest/v1/${table}?id=eq.${id}`, {
       method: "DELETE",
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` }
     });
   },
   async getWhere(table, col, val) {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${col}=eq.${encodeURIComponent(val)}`, {
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` }
     });
     return r.json();
   },
   async upsert(table, data, onConflict) {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?on_conflict=${onConflict}`, {
       method: "POST",
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", Prefer: "return=representation,resolution=merge-duplicates" },
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, "Content-Type": "application/json", Prefer: "return=representation,resolution=merge-duplicates" },
       body: JSON.stringify(data)
     });
     // PostgREST returns 4xx with a JSON error body on failure (e.g. a missing
@@ -60,7 +61,7 @@ const db = {
   // the one column keeps the payload small even with many saved reports.
   async distinctColumn(table, col) {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?select=${col}`, {
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` }
     });
     const rows = await r.json();
     if (!Array.isArray(rows)) return [];
@@ -75,7 +76,7 @@ const storage = {
     const path = `${jobId}/${Date.now()}.${ext}`;
     const r = await fetch(`${SUPABASE_URL}/storage/v1/object/job-photos/${path}`, {
       method: 'POST',
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': file.type },
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, 'Content-Type': file.type },
       body: file
     });
     if (!r.ok) throw new Error('Upload failed');
@@ -84,7 +85,7 @@ const storage = {
   async list(jobId) {
     const r = await fetch(`${SUPABASE_URL}/storage/v1/object/list/job-photos`, {
       method: 'POST',
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ prefix: `${jobId}/`, limit: 50 })
     });
     const files = await r.json();
@@ -95,7 +96,7 @@ const storage = {
     const path = url.split('/job-photos/')[1];
     await fetch(`${SUPABASE_URL}/storage/v1/object/job-photos/${path}`, {
       method: 'DELETE',
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` }
     });
   },
   async uploadFile(file) {
@@ -103,7 +104,7 @@ const storage = {
     const path = `refs/${safeName}`;
     const r = await fetch(`${SUPABASE_URL}/storage/v1/object/job-photos/${path}`, {
       method: 'POST',
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': file.type },
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, 'Content-Type': file.type },
       body: file
     });
     if (!r.ok) throw new Error('Upload failed');
@@ -112,7 +113,7 @@ const storage = {
   async deleteFile(path) {
     await fetch(`${SUPABASE_URL}/storage/v1/object/job-photos/${path}`, {
       method: 'DELETE',
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` }
     });
   }
 };
@@ -3337,7 +3338,7 @@ function FleetSerialTrendGraphs({ serial, fleetHistory }) {
   useEffect(() => {
     let cancelled = false; setArchived(null); setShowOld(false);
     fetch(`${SUPABASE_URL}/rest/v1/mill_history_archive?serial=eq.${encodeURIComponent(serial)}&restored_at=is.null&select=source,row_data,archived_at&order=archived_at.desc`,
-      { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } })
+      { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` } })
       .then(r => r.ok ? r.json() : []).then(rows => {
         if (cancelled || !Array.isArray(rows) || !rows.length) return;
         const seenCc = new Set();
@@ -3564,7 +3565,7 @@ async function reconcileLatestFlag(serial) {
   const rows = await db.getWhere('mill_reports', 'serial', serial);
   if (!Array.isArray(rows) || !rows.length) return;
   const maxCC = Math.max(...rows.map(r => (typeof r.correction_count === 'number' ? r.correction_count : -Infinity)));
-  const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' };
+  const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, 'Content-Type': 'application/json' };
   await fetch(`${SUPABASE_URL}/rest/v1/mill_reports?serial=eq.${encodeURIComponent(serial)}&correction_count=neq.${maxCC}`, {
     method: 'PATCH', headers, body: JSON.stringify({ is_latest: false }),
   });
@@ -3787,7 +3788,7 @@ function PushToggle({ msg }) {
     navigator.serviceWorker.ready.then(r => r.pushManager.getSubscription()).then(sub => setOn(!!sub)).catch(() => {});
   }, [supported]);
   if (!supported) return null;
-  const rest = (path, opts = {}) => fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...opts, headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  const rest = (path, opts = {}) => fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...opts, headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
   const enable = async () => {
     setBusy(true);
     try {
@@ -3800,7 +3801,7 @@ function PushToggle({ msg }) {
         body: JSON.stringify({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, device: navigator.userAgent.slice(0, 200) }) });
       if (!r.ok) throw new Error(`save failed (${r.status})`);
       setOn(true); msg && msg('🔔 Phone alerts on — sending a test…');
-      fetch('/api/push-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+      fetch('/api/push-test', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken()}` }, body: '{}' }).catch(() => {});
     } catch (e) { msg && msg('Could not turn on alerts: ' + e.message, 'bad'); }
     finally { setBusy(false); }
   };
@@ -3820,7 +3821,7 @@ function PushToggle({ msg }) {
         title="Get a phone notification for every new correction; tap it to open that machine">
         {busy ? '…' : on ? '🔔 Alerts on' : '🔕 Phone alerts'}
       </button>
-      {on && <button className="btn bs bg" disabled={busy} onClick={() => fetch('/api/push-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(() => msg && msg('Test sent'))}>Test</button>}
+      {on && <button className="btn bs bg" disabled={busy} onClick={() => fetch('/api/push-test', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken()}` }, body: '{}' }).then(() => msg && msg('Test sent'))}>Test</button>}
     </span>
   );
 }
@@ -3832,7 +3833,7 @@ function Fleet({ msg }) {
   const [noteDraft, setNoteDraft] = useState({ at: '', text: '' });
   const loadNotes = useCallback(async () => {
     try {
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/fleet_notes?select=*&order=after_cc.asc`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/fleet_notes?select=*&order=after_cc.asc`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` } });
       const list = r.ok ? await r.json() : [];
       const m = {}; for (const n of list) (m[n.serial] = m[n.serial] || []).push(n);
       setNotesBySerial(m);
@@ -3843,7 +3844,7 @@ function Fleet({ msg }) {
     const text = noteDraft.text.trim(); const at = Number(noteDraft.at);
     if (!text || !noteDraft.at) return msg && msg('Pick where it goes and type the note', 'bad');
     const r = await fetch(`${SUPABASE_URL}/rest/v1/fleet_notes`, {
-      method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ serial, after_cc: at, note: text }),
     });
     if (!r.ok) return msg && msg('Could not save note' + (r.status === 404 ? ' — notes table not set up yet' : ''), 'bad');
@@ -3851,7 +3852,7 @@ function Fleet({ msg }) {
   };
   const delNote = async (n) => {
     if (!window.confirm(`Delete this note?\n\n"${n.note}"`)) return;
-    await fetch(`${SUPABASE_URL}/rest/v1/fleet_notes?id=eq.${n.id}`, { method: 'DELETE', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+    await fetch(`${SUPABASE_URL}/rest/v1/fleet_notes?id=eq.${n.id}`, { method: 'DELETE', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` } });
     loadNotes();
   };
   const [loading, setLoading] = useState(true);
@@ -3865,7 +3866,7 @@ function Fleet({ msg }) {
   const rpc = async (fn, serial) => {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
       method: 'POST',
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_serial: serial }),
     });
     const j = await r.json().catch(() => ({}));
@@ -3962,7 +3963,7 @@ function Fleet({ msg }) {
           // PostgREST rejects the unknown columns -- retry without them so
           // Fleet keeps working either way.
           const base = 'serial,model,correction_count,firmware_main,spindle_gradient_x,spindle_gradient_y,a_y_gap,b_x_gap,base_tool_length,spindle_hours,total_work_time,report_date,recent_errors,is_latest,created_at,lab_name,lab_email';
-          const hdrs = { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } };
+          const hdrs = { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` } };
           const url = (cols) => `${SUPABASE_URL}/rest/v1/mill_reports?select=${cols}&order=serial.asc,correction_count.asc`;
           const first = await fetch(url(base + ',pc_name,last_synced_at'), hdrs);
           if (first.ok) return first.json();
@@ -3973,15 +3974,15 @@ function Fleet({ msg }) {
         db.get('fleet_alerts').catch(() => []),
         fetch(
           `${SUPABASE_URL}/rest/v1/diagnostic_reports?select=serial,correction_count,raw_text&order=serial.asc,correction_count.asc`,
-          { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
+          { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` } }
         ).then(res => res.json()).catch(() => []),
         fetch(
           `${SUPABASE_URL}/rest/v1/mill_applogs?select=serial,summary,updated_at`,
-          { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
+          { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` } }
         ).then(res => (res.ok ? res.json() : [])).catch(() => []),
         fetch(
           `${SUPABASE_URL}/rest/v1/mill_fleet_latest?select=serial`,
-          { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
+          { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` } }
         ).then(res => (res.ok ? res.json() : null)).catch(() => null),
       ]).then(([a, b, c, d, e, f, vis]) => {
         setVisibleSerials(Array.isArray(vis) ? new Set(vis.map(v => v.serial)) : null);
@@ -4054,7 +4055,7 @@ function Fleet({ msg }) {
     try {
       const r = await fetch('/api/send-fleet-alert', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken()}` },
         body: JSON.stringify({
           serial, toEmail, toName, customerId: customerId || null, correctionCount,
           checkKey: rec.check, label: rec.label, cause: rec.cause, action: rec.action,
@@ -4141,7 +4142,7 @@ function Fleet({ msg }) {
       try {
         await fetch('/api/check-and-notify', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken()}` },
           body: JSON.stringify({ serial }),
         });
       } catch { /* best-effort — see comment above */ }
@@ -4349,7 +4350,7 @@ function Fleet({ msg }) {
     try {
       const res = await fetch(
         `${SUPABASE_URL}/rest/v1/mill_applogs?serial=eq.${encodeURIComponent(serial)}&select=raw_text,updated_at`,
-        { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
+        { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${authToken()}` } }
       );
       const data = res.ok ? await res.json() : [];
       setApplogRaw(prev => ({ ...prev, [serial]: data[0] ? { text: data[0].raw_text || '', updated_at: data[0].updated_at } : { text: null } }));
@@ -5690,7 +5691,7 @@ function CustomerReports({ msg }) {
     // uuid straight through as a string instead of coercing it.
     const r = await fetch('/api/send-customer-report', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken()}` },
       body: JSON.stringify({ customerId, month, mode }),
     });
     const data = await r.json();
