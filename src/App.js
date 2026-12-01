@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, createContext, useContext } f
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine, ReferenceArea, ComposedChart, Scatter, Customized } from "recharts";
 import { unzipSync, strFromU8 } from "fflate";
 
-import { authToken } from "./auth";
+import { authToken, AccountButton } from "./auth";
 const SUPABASE_URL = "https://untsjmmqtfasejkwjnlf.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVudHNqbW1xdGZhc2Vqa3dqbmxmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM3OTc3NDksImV4cCI6MjA4OTM3Mzc0OX0.dqBbwFHC1tsPEtl9KD_qNUvhGW0H33NFj19h6MFeqAo";
 
@@ -5872,6 +5872,7 @@ export default function App(){
             ⚠ {overdueFollowupCount} overdue
           </div>
         )}
+        <AccountButton/>
         <button className="theme-toggle" onClick={toggleTheme} title="Light / dark">{THEME==='dark'?'☀️':'🌙'}</button>
         <button
           onClick={()=>setShowVoiceLog(true)}

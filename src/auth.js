@@ -115,3 +115,47 @@ export function AuthGate({ children }) {
   if (!s) return <Login />;
   return children;
 }
+
+export function currentEmail() { return session?.email || ""; }
+
+// Top-bar account button: shows who is signed in, change password, sign out.
+export function AccountButton() {
+  const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async (e) => {
+    e.preventDefault(); setMsg("");
+    if (pw.length < 8) return setMsg("Use at least 8 characters.");
+    if (pw !== pw2) return setMsg("Passwords don't match.");
+    setBusy(true);
+    try { await changePassword(pw); setMsg("✓ Password changed."); setPw(""); setPw2(""); }
+    catch (x) { setMsg(x.message); } finally { setBusy(false); }
+  };
+  const overlay = { position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 };
+  return (
+    <>
+      <button onClick={() => { setOpen(true); setMsg(""); }} title="Account" style={{ background: "none", border: "1px solid rgba(0,200,255,0.3)", borderRadius: 6, color: "var(--ac)", fontSize: 16, width: 38, height: 36, cursor: "pointer" }}>👤</button>
+      {open && (
+        <div style={overlay} onClick={() => setOpen(false)}>
+          <form onClick={(e) => e.stopPropagation()} onSubmit={save} style={card}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <div style={{ fontSize: 16, fontWeight: 600 }}>Account</div>
+              <button type="button" onClick={() => setOpen(false)} style={{ background: "none", border: 0, color: "#8aa0bd", fontSize: 18, cursor: "pointer" }}>✕</button>
+            </div>
+            <div style={{ fontSize: 13, color: "#8aa0bd", marginBottom: 16 }}>Signed in as {currentEmail()}</div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Change password</div>
+            <label style={{ fontSize: 12, color: "#8aa0bd" }}>New password</label>
+            <input style={input} type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+            <label style={{ fontSize: 12, color: "#8aa0bd" }}>Repeat new password</label>
+            <input style={input} type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+            {msg && <div style={{ fontSize: 13, marginBottom: 12, color: msg.startsWith("✓") ? "#6ee7b7" : "#ff8a8a" }}>{msg}</div>}
+            <button style={btn} disabled={busy}>{busy ? "Saving…" : "Save new password"}</button>
+            <button type="button" onClick={signOut} style={{ ...btn, marginTop: 10, background: "transparent", color: "#ff8a8a", border: "1px solid rgba(255,138,138,.4)" }}>Sign out</button>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}
