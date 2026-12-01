@@ -110,9 +110,41 @@ function Login() {
 }
 
 // Wraps the app: shows the login screen until there is a session.
+async function isTeamMember() {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/fa_team_members?select=id&limit=1`, {
+    headers: { apikey: ANON, Authorization: `Bearer ${authToken()}` },
+  });
+  if (!r.ok) return false;
+  const rows = await r.json().catch(() => []);
+  return rows.length > 0;
+}
+
+function NoAccess({ email }) {
+  return (
+    <div style={box}>
+      <div style={card}>
+        <div style={{ fontFamily: "monospace", letterSpacing: "0.2em", fontSize: 13, marginBottom: 18 }}>AXIS <span style={{ color: "#8aa0bd" }}>CRM</span></div>
+        <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 10 }}>No access</div>
+        <div style={{ fontSize: 14, color: "#8aa0bd", marginBottom: 18 }}>{email} doesn't have access to the Factory Automation CRM. Ask Devon if you need it.</div>
+        <button style={btn} onClick={signOut}>Sign out</button>
+      </div>
+    </div>
+  );
+}
+
+// Wraps the app: login screen until signed in, then checks FA team membership.
 export function AuthGate({ children }) {
   const s = useSession();
+  const [member, setMember] = useState(null);
+  useEffect(() => {
+    if (!s) { setMember(null); return; }
+    let live = true;
+    isTeamMember().then((ok) => live && setMember(ok)).catch(() => live && setMember(false));
+    return () => { live = false; };
+  }, [s?.access_token ? s.email : null]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!s) return <Login />;
+  if (member === null) return <div style={box} />;
+  if (!member) return <NoAccess email={s.email} />;
   return children;
 }
 
