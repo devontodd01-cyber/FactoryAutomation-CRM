@@ -141,7 +141,7 @@ export function AuthGate({ children }) {
     let live = true;
     isTeamMember().then((ok) => live && setMember(ok)).catch(() => live && setMember(false));
     return () => { live = false; };
-  }, [s?.access_token ? s.email : null]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s?.access_token ? s.email : null]);
   if (!s) return <Login />;
   if (member === null) return <div style={box} />;
   if (!member) return <NoAccess email={s.email} />;
